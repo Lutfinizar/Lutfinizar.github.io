@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Undangan Khitanan Jaendra Azriel Radeya</title>
+    <!-- Memuat Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Memuat Firebase SDK -->
+    <script type="module">
+        // Import modul Firebase
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Atur konfigurasi Tailwind untuk Sage Green
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'sage-primary': '#747D6D', // Darker Sage for accents and text
+                        'sage-light': '#A0A89A',   // Lighter Sage for backgrounds
+                        'cream-bg': '#FAF7F2',     // Soft, off-white background
+                        'accent': '#E8A374',       // Soft Peach/Gold for highlight
+                    },
+                    fontFamily: {
+                        'sans': ['Inter', 'sans-serif'],
+                        'serif-elegant': ['Playfair Display', 'serif'],
+                    }
+                }
+            }
+        }
+
+        // Deklarasi variabel global untuk Firebase
+        let app, db, auth, userId;
+        let isAuthReady = false;
+
+        // Mendapatkan konfigurasi dari lingkungan Canvas
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = {
+        apiKey: "AIzaSyAnsw12AHqBHagXGOHEr0SvGYs-hXBBeXo",
+        authDomain: "website-undangan-a1cc4.firebaseapp.com",
+        projectId: "website-undangan-a1cc4",
+        storageBucket: "website-undangan-a1cc4.firebasestorage.app",
+        messagingSenderId: "788214619466",
+        appId: "1:788214619466:web:d80c3e5fd8f808afa735b3",
+        measurementId: "G-L9N3DBXLPV"
+        };
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+ 
+        /**
+         * Inisialisasi Firebase dan autentikasi.
+         */
+        const initFirebase = async () => {
+            if (!firebaseConfig) {
+                console.error("Firebase configuration is missing.");
+                document.getElementById('rsvp-status').textContent = "⚠️ Error: Konfigurasi database tidak tersedia.";
+                return;
+            }
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                // Mendengarkan perubahan status autentikasi
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("Firebase Auth Ready. User ID:", userId);
+                    } else {
+                        // Coba sign in anonim jika token tidak ada
+                        if (!initialAuthToken) {
+                            const anonUser = await signInAnonymously(auth);
+                            userId = anonUser.user.uid;
+                        }
+                    }
+                    isAuthReady = true;
+                });
+
+                // Gunakan custom token jika tersedia, jika tidak, lanjutkan dengan listener onAuthStateChanged
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                     await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Error initializing or authenticating Firebase:", error);
+                document.getElementById('rsvp-status').textContent = "⚠️ Error Autentikasi. Tidak dapat menyimpan RSVP.";
+            }
+        };
+
+        initFirebase();
+
+        /**
+         * Fungsi untuk menyimpan data RSVP ke Firestore.
+         */
+        window.saveRsvp = async (e) => {
+            e.preventDefault();
+            
+            const name = document.getElementById('rsvp-name').value.trim();
+            const status = document.querySelector('input[name="status"]:checked')?.value;
+            const message = document.getElementById('rsvp-message').value.trim();
+            const rsvpStatusElement = document.getElementById('rsvp-status');
+
+            if (!name || !status) {
+                rsvpStatusElement.textContent = "Mohon isi Nama dan Status Kehadiran.";
+                rsvpStatusElement.classList.add('text-red-500');
+                return;
+            }
+
+            if (!isAuthReady || !db) {
+                rsvpStatusElement.textContent = "Database belum siap. Tunggu sebentar atau coba lagi.";
+                rsvpStatusElement.classList.add('text-red-500');
+                return;
+            }
+            
+            rsvpStatusElement.textContent = "Mengirim...";
+            rsvpStatusElement.classList.remove('text-red-500');
+            rsvpStatusElement.classList.add('text-sage-primary');
+            
+            // Tentukan path koleksi untuk data publik (shared/umum)
+            const collectionPath = `artifacts/${appId}/public/data/khitan_rsvps`;
+            
+            try {
+                const docRef = await addDoc(collection(db, collectionPath), {
+                    nama_tamu: name,
+                    status_kehadiran: status === 'hadir' ? 'Hadir' : 'Tidak Hadir',
+                    ucapan: message || '—',
+                    timestamp: new Date(),
+                    // Tambahkan UID pengguna untuk identifikasi
+                    user_id: userId || 'anonim', 
+                });
+                
+                console.log("RSVP submitted with ID: ", docRef.id);
+                rsvpStatusElement.textContent = "Terima kasih! Konfirmasi kehadiran Anda telah tercatat.";
+                rsvpStatusElement.classList.remove('text-red-500', 'text-sage-primary');
+                rsvpStatusElement.classList.add('text-green-600');
+                
+                // Reset form
+                document.getElementById('rsvp-form').reset();
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                rsvpStatusElement.textContent = "Terjadi kesalahan saat mengirim konfirmasi. Silakan coba lagi.";
+                rsvpStatusElement.classList.remove('text-green-600');
+                rsvpStatusElement.classList.add('text-red-500');
+            }
+        };
+
+        window.db = db; // Membuat db bisa diakses global untuk pengembangan
+    </script>
+    <style>
+        /* Menggunakan font Inter dan Playfair Display */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap');
+        
+        /* Animasi fade-in sederhana */
+        .fade-in {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 1s ease-out, transform 1s ease-out;
+        }
+
+        .fade-in.is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Styling Parallax untuk Hero */
+        .parallax-bg {
+            background-image: url('https://placehold.co/1200x800/A0A89A/FFFFFF?text=Background');
+            background-attachment: fixed;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: cover;
+        }
+        
+        /* Styling untuk Cover Screen */
+        #cover-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 50;
+            transition: opacity 1s ease-out;
+        }
+
+        /* Styling Scrollbar (opsional) */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #A0A89A;
+            border-radius: 4px;
+        }
+        
+        /* Utility class for elegant text */
+        .font-elegant {
+            font-family: 'Playfair Display', serif;
+        }
+    </style>
+</head>
+<body class="bg-cream-bg font-sans text-sage-primary antialiased">
+
+    <!-- 1. COVER / HERO AWAL -->
+    <div id="cover-screen" class="flex flex-col items-center justify-center bg-cream-bg text-sage-primary p-6">
+        <div class="text-center">
+            <p class="text-sm tracking-widest uppercase mb-2">Undangan Tasyakuran Khitanan</p>
+            <h1 class="text-5xl md:text-6xl font-elegant font-bold mb-4">Jaendra Azriel Radeya</h1>
+            <p class="text-lg mb-6">Khitanan Putra dari Bapak Indra & Ibu Eka Yulis Tiawati</p>
+            
+            <div id="greeting-target" class="text-center mb-8 p-4 bg-sage-light/20 rounded-lg max-w-sm mx-auto">
+                <p class="text-xs mb-1">Kepada Yth:</p>
+                <p class="font-semibold text-base" id="guest-name">[Nama Tamu]</p>
+            </div>
+
+            <button onclick="openInvitation()" class="bg-sage-primary text-cream-bg py-3 px-8 rounded-full shadow-lg hover:bg-sage-light transition duration-300 transform hover:scale-105">
+                Buka Undangan
+            </button>
+        </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <main id="main-content" class="hidden">
+        
+        <!-- 2. HERO UTAMA & COUNTDOWN -->
+       <section class="min-h-screen relative flex flex-col items-center justify-center overflow-hidden pt-20 pb-10 md:py-0"
+style="background-image: url('img/1.png'); background-size: cover; background-position: center;">
+            <!-- Overlay untuk kontras -->
+            <div class="absolute inset-0 bg-cream-bg/70"></div>
+            
+            <div class="relative z-10 text-center p-6 fade-in">
+                <p class="text-xl md:text-2xl font-elegant mb-4 text-sage-primary">Assalamu'alaikum Warahmatullahi Wabarakatuh</p>
+                <h2 class="text-4xl md:text-5xl font-elegant font-bold text-sage-primary mb-2">Walimatul Khitan</h2>
+                <h1 class="text-6xl md:text-8xl font-elegant font-bold text-sage-primary mt-6 mb-8">Jaendra Azriel Radeya</h1>
+                <p class="text-lg md:text-xl font-medium text-sage-primary/80">Putra Tercinta dari Bapak Indra & Ibu Eka Yulis Tiawati</p>
+
+                <!-- Countdown Timer -->
+                <div class="mt-10 bg-sage-light/30 p-4 md:p-6 rounded-xl shadow-inner max-w-md mx-auto">
+                    <p class="text-base uppercase tracking-widest mb-4">Menghitung Hari</p>
+                    <div id="countdown" class="grid grid-cols-4 gap-4 text-sage-primary">
+                        <div class="flex flex-col items-center">
+                            <span class="text-3xl md:text-4xl font-bold" id="days">00</span>
+                            <span class="text-xs mt-1">Hari</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <span class="text-3xl md:text-4xl font-bold" id="hours">00</span>
+                            <span class="text-xs mt-1">Jam</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <span class="text-3xl md:text-4xl font-bold" id="minutes">00</span>
+                            <span class="text-xs mt-1">Menit</span>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <span class="text-3xl md:text-4xl font-bold" id="seconds">00</span>
+                            <span class="text-xs mt-1">Detik</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+        </section>
+
+        <!-- 3. DETAIL ACARA -->
+        <section id="acara" class="py-16 md:py-24 bg-cream-bg text-center">
+            <div class="max-w-4xl mx-auto px-6 fade-in">
+                <p class="text-xs uppercase tracking-widest mb-2">Acara Utama</p>
+                <h2 class="text-3xl md:text-4xl font-elegant font-bold mb-10 text-sage-primary">Waktu & Tempat</h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <!-- Tanggal & Waktu -->
+                    <div class="p-6 bg-sage-light/20 rounded-xl shadow-md transition duration-500 hover:shadow-lg hover:bg-sage-light/30">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 mx-auto mb-4 text-sage-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <p class="text-xs uppercase tracking-widest mb-1">Hari, Tanggal</p>
+                        <h3 class="text-2xl font-elegant font-bold mb-1">Senin, 08 Desember 2025</h3>
+                        <p class="text-xl font-semibold mt-4">Pukul 08.00 WIB</p>
+                    </div>
+
+                    <!-- Lokasi -->
+                    <div class="p-6 bg-sage-light/20 rounded-xl shadow-md transition duration-500 hover:shadow-lg hover:bg-sage-light/30">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 mx-auto mb-4 text-sage-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.828 0l-4.243-4.243m10.606-1.414L13.414 4.09a2 2 0 00-2.828 0L7.388 8.086m-1.414 1.414L12 14.142l5.656-5.656m-5.656-5.656l-4.243 4.243m10.606 1.414l-4.243-4.243m-1.414 1.414l-4.243 4.243m10.606 1.414L12 14.142l-5.656-5.656" />
+                        </svg>
+                        <p class="text-xs uppercase tracking-widest mb-1">Lokasi Acara</p>
+                        <h3 class="text-2xl font-elegant font-bold mb-1">Kediaman Keluarga</h3>
+                        <p class="text-base mt-4 px-2">Jl.Cipaingeun Kp.Neglasari Rt.02 Rw.01 Desa Cigunung Kecamatan Parungponteng Kabupaten Tasikmalaya Provinsi Jawa Barat</p>
+                    </div>
+                </div>
+                
+                <a href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=Walimatul+Khitan+Jaendra+Azriel+Radeya&dates=20251208T010000Z/20251208T030000Z&details=Khitanan+putra+dari+Indra+dan+Eka+Yulis+Tiawati.&location=Jl.Cipaingeun+Kp.Neglasari+Rt.02+Rw.01+Desa+Cigunung+Kecamatan+Parungponteng+Kabupaten+Tasikmalaya" target="_blank" class="inline-block mt-8 bg-accent text-white py-3 px-8 rounded-full shadow-md hover:bg-accent/90 transition duration-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-2" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd" />
+                    </svg>
+                    Simpan ke Kalender
+                </a>
+            </div>
+        </section>
+
+        <!-- 4. PETA LOKASI -->
+        <section id="peta" class="py-16 md:py-24 bg-sage-light/20">
+            <div class="max-w-6xl mx-auto px-6 fade-in">
+                <h2 class="text-3xl md:text-4xl font-elegant font-bold text-center mb-10 text-sage-primary">Peta Lokasi</h2>
+                <div class="rounded-xl overflow-hidden shadow-2xl">
+                    <!-- Google Maps Iframe, koordinat perkiraan di sekitar Parungponteng, Tasikmalaya -->
+                    <iframe 
+                        src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3957.55829910629!2d108.11478237593922!3d-7.289452392716187!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e666a3375836a07%3A0xf695777df0f06f56!2sParungponteng%2C%20Tasikmalaya%20Regency%2C%20West%20Java!5e0!3m2!1sen!2sid!4v1678886198756!5m2!1sen!2sid" 
+                        width="100%" 
+                        height="450" 
+                        style="border:0;" 
+                        allowfullscreen="" 
+                        loading="lazy" 
+                        referrerpolicy="no-referrer-when-downgrade">
+                    </iframe>
+                </div>
+                <div class="text-center mt-6">
+                     <a href="https://maps.app.goo.gl/example-link" target="_blank" class="inline-block mt-4 bg-sage-primary text-cream-bg py-3 px-8 rounded-full shadow-md hover:bg-sage-light transition duration-300">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-2" viewBox="0 0 20 20" fill="currentColor">
+                          <path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd" />
+                        </svg>
+                        Lihat di Google Maps
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. CERITA SINGKAT -->
+        <section id="cerita" class="py-16 md:py-24 bg-cream-bg">
+            <div class="max-w-4xl mx-auto px-6 fade-in">
+                <h2 class="text-3xl md:text-4xl font-elegant font-bold text-center mb-10 text-sage-primary">Perjalanan Jaendra</h2>
+                <div class="text-center p-6 md:p-10 bg-sage-light/10 rounded-xl shadow-inner border-t-2 border-b-2 border-sage-primary/20">
+                    <p class="text-lg font-elegant italic leading-relaxed text-sage-primary/90">
+                        "Jaendra Azriel Radeya adalah anugerah terindah bagi pasangan Indra dan Eka Yulis Tiawati. Tumbuh sebagai anak yang ceria, penuh rasa ingin tahu, dan selalu membawa kebahagiaan di rumah, Jaendra menjadi sumber semangat bagi keluarga kecil ini.
+                        <br><br>
+                        Setiap langkah tumbuh kembangnya selalu disambut dengan penuh syukur. Dari tawa pertamanya, langkah pertamanya, hingga kecerdikannya yang membuat orang tuanya bangga, semua terasa begitu cepat berlalu.
+                        <br><br>
+                        Kini, memasuki tahap penting dalam hidupnya, Jaendra bersiap menjalani prosesi khitan sebagai bagian dari bentuk ketaatan dan doa terbaik dari orang tua. Dengan penuh harapan, Indra dan Eka mendoakan agar Jaendra tumbuh menjadi anak yang shalih, sehat, cerdas, dan kelak menjadi pribadi yang membawa manfaat bagi sekitarnya."
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. GALERI FOTO -->
+        <section id="galeri" class="py-16 md:py-24 bg-sage-light/20">
+            <div class="max-w-6xl mx-auto px-6 fade-in">
+                <h2 class="text-3xl md:text-4xl font-elegant font-bold text-center mb-10 text-sage-primary">Galeri Jaendra</h2>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <!-- Catatan: Link Google Drive mungkin tidak langsung tampil. Mohon ganti dengan link gambar publik yang dihosting (misalnya Imgur, CDN) -->
+                    <!-- Placeholder Images digunakan untuk memastikan tampilan. -->
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                        <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/2.png" 
+alt="Foto Jaendra 1" loading="lazy">
+                    </div>
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                        <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/3.png" 
+alt="Foto Jaendra 2" loading="lazy">
+                    </div>
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                        <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/4.png" 
+alt="Foto Jaendra 3" loading="lazy">
+                    </div>
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                        <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/5.jpeg" 
+alt="Foto Jaendra 4" loading="lazy">
+                    </div>
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                       <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/6.png" 
+alt="Foto Jaendra 5" loading="lazy">
+                    </div>
+                    <div class="overflow-hidden rounded-xl shadow-lg aspect-square">
+                       <img class="w-full h-full object-cover transition duration-500 hover:scale-110" 
+src="img/7.jpeg" 
+alt="Foto Jaendra 5" loading="lazy">
+                </div>
+            </div>
+        </section>
+
+        <!-- 8. SALAM PENUTUP -->
+        <section id="penutup" class="py-16 md:py-24 bg-sage-primary text-cream-bg text-center">
+            <div class="max-w-3xl mx-auto px-6 fade-in">
+                <p class="text-lg font-elegant mb-4">Atas kehadiran, do'a, dan restunya, kami mengucapkan terima kasih.</p>
+                <h2 class="text-5xl md:text-6xl font-elegant font-bold mb-8">Wassalamu'alaikum Warahmatullahi Wabarakatuh</h2>
+                <div class="mt-8">
+                    <p class="text-sm uppercase tracking-widest">Hormat Kami,</p>
+                    <p class="text-xl font-semibold mt-2">Keluarga Bapak Indra & Ibu Eka Yulis Tiawati</p>
+                    <p class="text-base mt-1">Serta Ananda Jaendra Azriel Radeya</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- AUDIO PLAYER -->
+        <!-- Catatan: Link Google Drive untuk audio harus disetel sebagai public agar bisa diputar -->
+      <audio id="background-music" loop preload="auto" controls>
+  <source src="https://raw.githubusercontent.com/USERNAME/REPO/main/23.mp3" type="audio/mpeg">
+</audio>
+        
+        <!-- Floating Music Control -->
+        <button id="music-control" class="fixed bottom-5 right-5 bg-sage-primary text-cream-bg p-3 rounded-full shadow-lg z-40 transition duration-300 hover:scale-110 hidden">
+            <svg id="play-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.26a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <svg id="pause-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        </button>
+
+    </main>
+
+    <script>
+        // Target tanggal acara (2025-12-08 08:00:00 WIB)
+        const eventDate = new Date("2025-12-08T08:00:00").getTime();
+        const audio = document.getElementById('background-music');
+        const musicControl = document.getElementById('music-control');
+        const playIcon = document.getElementById('play-icon');
+        const pauseIcon = document.getElementById('pause-icon');
+        const mainContent = document.getElementById('main-content');
+        const coverScreen = document.getElementById('cover-screen');
+        const urlParams = new URLSearchParams(window.location.search);
+        const guestName = urlParams.get('to') || 'Bapak/Ibu/Saudara/i';
+        
+        document.getElementById('guest-name').textContent = guestName.replace(/%20/g, ' ');
+
+        /**
+         * Fungsi untuk memulai aplikasi (setelah klik 'Buka Undangan')
+         */
+        window.openInvitation = function() {
+            // Sembunyikan cover screen
+            coverScreen.style.opacity = '0';
+            setTimeout(() => {
+                coverScreen.classList.add('hidden');
+                mainContent.classList.remove('hidden');
+                document.body.style.overflow = 'auto'; // Aktifkan scroll
+                musicControl.classList.remove('hidden'); // Tampilkan kontrol musik
+                
+                // Coba putar musik secara otomatis
+                audio.volume = 0.6;
+                audio.play().catch(error => {
+                    console.log("Autoplay failed, user needs to click music control.");
+                });
+            }, 1000);
+            
+            // Pindah ke bagian Hero Utama
+            document.getElementById('main-content').scrollIntoView({ behavior: 'smooth' });
+
+            // Mulai observer untuk animasi
+            setupScrollAnimations();
+        };
+
+        /**
+         * Logika Countdown Timer
+         */
+        const updateCountdown = () => {
+            const now = new Date().getTime();
+            const distance = eventDate - now;
+
+            if (distance < 0) {
+                document.getElementById("countdown").innerHTML = "<p class='col-span-4 text-xl font-bold'>ACARA TELAH SELESAI</p>";
+                clearInterval(countdownInterval);
+                return;
+            }
+
+            const days = Math.floor(distance / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+            const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+            const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+
+            document.getElementById("days").textContent = String(days).padStart(2, '0');
+            document.getElementById("hours").textContent = String(hours).padStart(2, '0');
+            document.getElementById("minutes").textContent = String(minutes).padStart(2, '0');
+            document.getElementById("seconds").textContent = String(seconds).padStart(2, '0');
+        };
+
+        const countdownInterval = setInterval(updateCountdown, 1000);
+        updateCountdown(); // Panggil sekali untuk menghindari kedipan
+
+        /**
+         * Kontrol Musik
+         */
+        musicControl.addEventListener('click', () => {
+            if (audio.paused) {
+                audio.play();
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+            } else {
+                audio.pause();
+                playIcon.classList.remove('hidden');
+                pauseIcon.classList.add('hidden');
+            }
+        });
+        
+        // Update ikon saat musik benar-benar mulai/berhenti (misalnya dari user pause di browser)
+        audio.addEventListener('play', () => {
+            playIcon.classList.add('hidden');
+            pauseIcon.classList.remove('hidden');
+        });
+        audio.addEventListener('pause', () => {
+            playIcon.classList.remove('hidden');
+            pauseIcon.classList.add('hidden');
+        });
+
+
+        /**
+         * Scroll Animations (Intersection Observer)
+         */
+        function setupScrollAnimations() {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                        observer.unobserve(entry.target); // Stop observing once visible
+                    }
+                });
+            }, {
+                threshold: 0.1, // Mulai animasi saat 10% elemen terlihat
+                rootMargin: '0px 0px -10% 0px' // Tambahkan margin bawah agar animasi terasa lebih responsif
+            });
+
+            document.querySelectorAll('.fade-in').forEach(element => {
+                observer.observe(element);
+            });
+        }
+        
+        /**
+         * Light Parallax Effect on scroll
+         */
+        const parallaxBg = document.querySelector('.parallax-bg');
+        window.addEventListener('scroll', () => {
+            const scrollY = window.scrollY;
+            // Geser background 5% dari scroll position (efek halus)
+            parallaxBg.style.backgroundPositionY = `calc(50% + ${scrollY * 0.05}px)`; 
+        });
+
+        // Pastikan konten tersembunyi saat dimuat
+        document.body.style.overflow = 'hidden'; 
+    </script>
+</body>
+</html>
